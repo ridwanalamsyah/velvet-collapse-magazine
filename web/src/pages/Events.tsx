@@ -19,7 +19,7 @@ function eventDate(iso: string, locale = "id-ID"): { day: string; month: string;
 function EventRow({ ev, past = false }: { ev: VelvetEvent; past?: boolean }) {
   const d = eventDate(ev.startAt);
   return (
-    <li className={past ? "opacity-60" : ""}>
+    <li className={past ? "[&_h3]:text-muted" : ""}>
       <Link to={`/events/${ev.slug}`} className="group grid grid-cols-[64px_1fr] gap-4 sm:gap-6 items-start py-5">
         <div className="text-center border rule-soft py-2">
           <div className="headline-display text-2xl leading-none">{d.day}</div>

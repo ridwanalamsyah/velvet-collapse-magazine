@@ -6,13 +6,12 @@ import { SmartImage } from "../components/SmartImage";
 import { ArticleCard } from "../components/ArticleCard";
 import { SEO } from "../components/SEO";
 import { formatDate } from "../utils/text";
-import { hexToRgbTriplet } from "../utils/color";
+import { editionAccentVars } from "../utils/color";
 
-function accentStyle(color?: string): CSSProperties | undefined {
-  const rgb = hexToRgbTriplet(color);
-  // --accent is `rgb(var(--accent-rgb))` resolved at :root, so it must be
-  // overridden directly; --accent-rgb is also set for the few rgba() usages.
-  return rgb ? ({ "--accent-rgb": rgb, "--accent": `rgb(${rgb})` } as CSSProperties) : undefined;
+// Editor-chosen accent colour, adjusted per theme for readable contrast.
+function accentProps(color?: string): { style?: CSSProperties; "data-edition-accent"?: "" } {
+  const vars = editionAccentVars(color);
+  return vars ? { style: vars as CSSProperties, "data-edition-accent": "" } : {};
 }
 
 export function EditionsPage() {
@@ -26,7 +25,7 @@ export function EditionsPage() {
       </header>
       <div className="grid md:grid-cols-2 gap-8 md:gap-12">
         {editions?.map((e) => (
-          <Link key={e._id} to={`/edition/${e.slug}`} className="block group" style={accentStyle(e.accentColor)}>
+          <Link key={e._id} to={`/edition/${e.slug}`} className="block group" {...accentProps(e.accentColor)}>
             <div className="aspect-[4/3] mb-4 bg-ink/[0.05] overflow-hidden">
               <SmartImage image={e.coverImage} className="w-full h-full transition-transform group-hover:scale-[1.03]" width={800} />
             </div>
@@ -46,7 +45,7 @@ export function EditionPage() {
   const { data: articles } = useAsync(() => getArticlesByEdition(slug), [slug]);
 
   return (
-    <div className="max-w-[1440px] mx-auto px-4 md:px-8 lg:px-12 pt-6 md:pt-14 pb-10" style={accentStyle(edition?.accentColor)}>
+    <div className="max-w-[1440px] mx-auto px-4 md:px-8 lg:px-12 pt-6 md:pt-14 pb-10" {...accentProps(edition?.accentColor)}>
       <SEO title={edition?.title} description={edition?.description} image={edition?.coverImage} />
       {edition && (
         <header className="border-b border-accent pb-8 mb-10">

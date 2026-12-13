@@ -64,6 +64,7 @@ export function Home() {
   return (
     <>
       <SEO />
+      <h1 className="sr-only">Velvet Collapse Magazine — longform on labor, society and culture from Bandung</h1>
       {loading && layout.some((s) => s.kind === "hero") ? (
         <section className="max-w-[1440px] mx-auto px-4 md:px-8 lg:px-12 pt-4 md:pt-8">
           <HeroSkeleton />
@@ -276,7 +277,7 @@ function FeedSection({ section, articles, allArticles, loading }: SectionProps) 
                   setTab(t);
                   setShown(PAGE_SIZE);
                 }}
-                className={`kicker tracking-[0.18em] pb-1 transition-opacity ${tab === t ? "opacity-100 border-b-2 border-ink -mb-[13px]" : "opacity-50 hover:opacity-80"}`}
+                className={`kicker tracking-[0.18em] pb-1 transition-opacity ${tab === t ? "opacity-100 border-b-2 border-ink -mb-[13px]" : "text-muted hover:text-ink"}`}
               >
                 {t === "latest" ? section.title?.trim() || "LATEST" : "MOST READ"}
               </button>

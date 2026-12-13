@@ -17,7 +17,9 @@ export function Layout() {
       <a href="#main-content" className="skip-link">Skip to content</a>
       <ScrollToTop />
       <Header />
-      <main id="main-content" tabIndex={-1} className="flex-1">
+      {/* min-h keeps the footer below the fold while a page is still loading,
+          so it doesn't jump down (CLS) once content arrives. */}
+      <main id="main-content" tabIndex={-1} className="flex-1 min-h-[100svh]">
         <Outlet />
       </main>
       <Footer />

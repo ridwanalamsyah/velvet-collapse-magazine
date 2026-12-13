@@ -19,7 +19,7 @@ function ConsumedMeta({ article }: { article: Article }) {
             <>
               By{" "}
               {article.author?.slug ? (
-                <Link to={`/author/${article.author.slug}`} className="text-ink/80 dark:text-paper/80 hover-underline">{author}</Link>
+                <Link to={`/author/${article.author.slug}`} className="text-ink/80 dark:text-paper/80 underline decoration-current/40 underline-offset-2 hover:decoration-current">{author}</Link>
               ) : (
                 <span className="text-ink/80 dark:text-paper/80">{author}</span>
               )}

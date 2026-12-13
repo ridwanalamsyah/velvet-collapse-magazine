@@ -24,14 +24,14 @@ export function EditionReader({ article }: { article: Article }) {
         <Link to={`/edition/${edition.slug}`} className="kicker text-accent hover-underline">
           IN THIS EDITION · ISSUE {edition.issueNumber}
         </Link>
-        {idx >= 0 && <span className="stat opacity-60">{idx + 1} / {items.length}</span>}
+        {idx >= 0 && <span className="stat">{idx + 1} / {items.length}</span>}
       </div>
       <ol className="space-y-1.5">
         {items.map((a, i) => {
           const current = a._id === article._id;
           return (
             <li key={a._id} className="flex gap-3">
-              <span className="stat opacity-50 tabular-nums shrink-0 w-6">{String(i + 1).padStart(2, "0")}</span>
+              <span className="stat tabular-nums shrink-0 w-6">{String(i + 1).padStart(2, "0")}</span>
               {current ? (
                 <span className="font-medium" aria-current="true">{a.title}</span>
               ) : (

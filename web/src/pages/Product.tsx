@@ -65,7 +65,7 @@ export function ProductPage() {
 
       <nav className="kicker text-muted mb-6">
         <Link to="/shop" className="hover-underline">SHOP</Link>
-        <span className="mx-2 opacity-60">/</span>
+        <span className="mx-2 text-muted" aria-hidden="true">/</span>
         <span className="text-ink">{product.title}</span>
       </nav>
 

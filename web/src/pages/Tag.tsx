@@ -29,7 +29,7 @@ export function TagPage() {
           <div className="flex flex-wrap gap-2">
             {allTags.map(({ tag: t, count }) => (
               <Link key={t} to={`/tag/${t}`} className={`text-xs uppercase tracking-widest border rule-soft px-2 py-1 hover:bg-ink/[0.05] ${t === tag ? "bg-ink text-paper border-ink" : ""}`}>
-                #{t}{count > 0 && <span className="ml-1 opacity-60">{count}</span>}
+                #{t}{count > 0 && <span className="ml-1 text-muted">{count}</span>}
               </Link>
             ))}
           </div>
