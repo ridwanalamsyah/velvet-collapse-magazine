@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { SEO } from "../components/SEO";
-import { sanity, sanityEnabled } from "../sanity";
+import { postJson } from "../utils/postJson";
 
 type Mode = "pitch" | "letter";
 
@@ -11,6 +11,7 @@ export function SubmitPage({ mode = "pitch" }: { mode?: Mode }) {
   const [body, setBody] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "ok" | "err">("idle");
   const [msg, setMsg] = useState("");
+  const [website, setWebsite] = useState(""); // honeypot, hidden from humans
 
   const isPitch = mode === "pitch";
 
@@ -18,33 +19,14 @@ export function SubmitPage({ mode = "pitch" }: { mode?: Mode }) {
     e.preventDefault();
     if (!name || !email || !body) { setStatus("err"); setMsg("All required fields must be filled in."); return; }
     setStatus("loading");
-    const payload = {
-      _type: isPitch ? "submission" : "letter",
-      name,
-      email,
-      title,
-      body,
-      submittedAt: new Date().toISOString(),
-    };
     try {
-      try {
-        const KEY = "vc-submissions";
-        const log = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-        log.push(payload);
-        localStorage.setItem(KEY, JSON.stringify(log));
-      } catch {}
-      if (sanityEnabled && sanity) {
-        const token = import.meta.env.VITE_SANITY_WRITE_TOKEN as string | undefined;
-        if (token) {
-          await sanity.withConfig({ token }).create(payload);
-        }
-      }
+      await postJson("/api/submit", { mode, name, email, title, body, website });
       setStatus("ok");
       setMsg(isPitch ? "Pitch sent. The editorial team will reach out within 1–2 weeks if it's a fit." : "Thanks. Your letter will be reviewed by the editorial team.");
       setName(""); setEmail(""); setTitle(""); setBody("");
-    } catch {
+    } catch (err) {
       setStatus("err");
-      setMsg("Failed to send. Try emailing submissions@velcolmagazine.com instead.");
+      setMsg(`${err instanceof Error ? err.message : "Failed to send."} You can also email submissions@velcolmagazine.com.`);
     }
   }
 
@@ -69,14 +51,15 @@ export function SubmitPage({ mode = "pitch" }: { mode?: Mode }) {
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-3">
-          <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          {isPitch && <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Pitch title (working)" value={title} onChange={(e) => setTitle(e.target.value)} />}
-          <textarea className="w-full border rule-soft bg-transparent px-3 py-2" rows={10} placeholder={isPitch ? "Pitch — who is the subject, what is the conflict, why now, and what evidence have you collected." : "Write your letter here."} value={body} onChange={(e) => setBody(e.target.value)} />
+          <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Name" aria-label="Name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Email" aria-label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          {isPitch && <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Pitch title (working)" aria-label="Pitch title" value={title} onChange={(e) => setTitle(e.target.value)} />}
+          <textarea className="w-full border rule-soft bg-transparent px-3 py-2" rows={10} required aria-label={isPitch ? "Pitch" : "Letter"} placeholder={isPitch ? "Pitch — who is the subject, what is the conflict, why now, and what evidence have you collected." : "Write your letter here."} value={body} onChange={(e) => setBody(e.target.value)} />
+          <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" value={website} onChange={(e) => setWebsite(e.target.value)} />
           <button type="submit" disabled={status === "loading"} className="bg-ink text-paper px-4 py-3 kicker disabled:opacity-50">
             {status === "loading" ? "SENDING…" : isPitch ? "SEND PITCH" : "SEND LETTER"}
           </button>
-          {status === "err" && <p className="text-xs text-accent">{msg}</p>}
+          {status === "err" && <p role="alert" className="text-xs text-accent">{msg}</p>}
         </form>
       )}
     </div>

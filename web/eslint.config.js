@@ -53,4 +53,8 @@ export default tseslint.config(
       "no-useless-assignment": "off",
     },
   },
+  {
+    files: ["api-tests/**/*.mjs", "e2e/**/*.ts"],
+    languageOptions: { globals: { ...globals.node } },
+  },
 );

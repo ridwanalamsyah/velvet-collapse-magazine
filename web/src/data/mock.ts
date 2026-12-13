@@ -1,4 +1,4 @@
-import type { Article, Author, Category, Edition, Episode, LiveBlog, Note, Product, Settings, SanityImage, VelvetEvent } from "../types";
+import type { Article, Author, Category, Edition, Episode, LiveBlog, Note, Product, Settings, SanityImage, VelvetEvent } from "../types.js";
 
 // Default hotspot biased slightly above center — most editorial photos place
 // the subject in the upper-middle, so {x:0.5, y:0.4} keeps faces/heads in frame

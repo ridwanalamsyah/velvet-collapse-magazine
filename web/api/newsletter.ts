@@ -2,33 +2,23 @@
 // Newsletter signup. If BUTTONDOWN_API_KEY is set, subscribes the reader via
 // Buttondown's authenticated API (server-side, so the key never reaches the
 // browser). Either way, notifies the editorial team of the new signup.
-import { sendNotification } from "./_lib/email";
+//
+// Request: { email, website? }
+import { guard, fail, type ApiRequest, type ApiResponse } from "./_lib/http.js";
+import { isEmail, isHoneypotFilled } from "./_lib/validate.js";
+import { sendNotification } from "./_lib/email.js";
 
-function isValidEmail(v: unknown): v is string {
-  return typeof v === "string" && v.length <= 300 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-}
+export default async function handler(req: ApiRequest, res: ApiResponse) {
+  const payload = await guard(req, res, { name: "newsletter", limit: 5, windowSec: 600 });
+  if (!payload) return;
 
-export default async function handler(req: any, res: any) {
-  res.setHeader("Cache-Control", "no-store");
-  if (req.method !== "POST") {
-    res.setHeader("Allow", "POST");
-    res.status(405).json({ error: "Method not allowed" });
+  if (isHoneypotFilled(payload)) {
+    res.status(200).json({ ok: true, subscribed: false });
     return;
   }
 
-  let payload: any;
-  try {
-    payload = typeof req.body === "string" ? JSON.parse(req.body) : (req.body ?? {});
-  } catch {
-    res.status(400).json({ error: "Invalid JSON body" });
-    return;
-  }
-
-  const { email } = payload;
-  if (!isValidEmail(email)) {
-    res.status(400).json({ error: "A valid email is required" });
-    return;
-  }
+  const email = typeof payload.email === "string" ? payload.email.trim() : "";
+  if (!isEmail(email)) return fail(res, 400, "A valid email is required");
 
   const buttondownKey = process.env.BUTTONDOWN_API_KEY;
   let subscribed = false;
@@ -41,19 +31,25 @@ export default async function handler(req: any, res: any) {
           Authorization: `Token ${buttondownKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email_address: email }),
+        signal: AbortSignal.timeout(8000),
       });
-      subscribed = r.ok;
-      if (!r.ok) console.error("[api/newsletter] Buttondown error:", r.status, await r.text().catch(() => ""));
+      // 409/400 "already subscribed" still counts as success for the reader.
+      const text = r.ok ? "" : await r.text().catch(() => "");
+      subscribed = r.ok || /already/i.test(text);
+      if (!subscribed) console.error("[api/newsletter] Buttondown error:", r.status, text);
     } catch (err) {
       console.error("[api/newsletter] Buttondown request failed:", err);
     }
   }
 
-  await sendNotification({
+  const emailed = await sendNotification({
     subject: `New newsletter signup: ${email}`,
     text: `${email} just subscribed to the newsletter.\n\n${buttondownKey ? (subscribed ? "Synced to Buttondown." : "NOTE: Buttondown sync failed — add them manually.") : "NOTE: BUTTONDOWN_API_KEY not set — add them manually."}`,
   });
+
+  // Don't tell the reader "you're in" if the address went nowhere.
+  if (!subscribed && !emailed.ok) return fail(res, 503, "Signup is temporarily unavailable. Please try again later.");
 
   res.status(200).json({ ok: true, subscribed });
 }

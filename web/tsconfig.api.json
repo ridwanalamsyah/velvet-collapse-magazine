@@ -1,0 +1,24 @@
+{
+  // Vercel serverless functions in /api. They run as native Node ESM
+  // ("type": "module"), so relative imports MUST end in ".js" — NodeNext
+  // resolution turns a missing extension into a type error instead of a
+  // FUNCTION_INVOCATION_FAILED in production.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": false,
+    "esModuleInterop": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "rootDir": ".",
+    "outDir": "node_modules/.cache/api-build",
+    "noEmit": true
+  },
+  "include": ["api"]
+}

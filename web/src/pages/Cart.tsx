@@ -1,14 +1,14 @@
 import { Link } from "react-router-dom";
 import { useState } from "react";
 import { useAsync } from "../hooks/useAsync";
-import { createOrder, getProducts, updateOrderPayment } from "../data/api";
+import { getProducts } from "../data/api";
 import { SmartImage } from "../components/SmartImage";
 import { useCart } from "../hooks/useCart";
 import { SEO } from "../components/SEO";
 import { formatIDR } from "../utils/text";
 import { trackEvent } from "../utils/analytics";
 import { captureException } from "../utils/sentry";
-import type { Order } from "../types";
+import { postJson } from "../utils/postJson";
 
 export function CartPage() {
   const { data: products } = useAsync(() => getProducts(), []);
@@ -21,6 +21,7 @@ export function CartPage() {
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
   const [postalCode, setPostalCode] = useState("");
+  const [website, setWebsite] = useState(""); // honeypot, hidden from humans
   const [status, setStatus] = useState<"idle" | "loading" | "err">("idle");
   const [msg, setMsg] = useState("");
   const [orderNumber, setOrderNumber] = useState<string | null>(null);
@@ -40,96 +41,35 @@ export function CartPage() {
       return;
     }
     setStatus("loading");
+    setMsg("");
 
-    const order: Order = {
-      status: "pending",
-      customer: { name, email, phone, address, city, postalCode },
-      items: cartItems.map(({ line, product }) => ({
-        sku: product.slug,
-        title: product.title,
-        price: product.price,
-        qty: line.qty,
-      })),
-      subtotal,
-      shipping: 0,
-      total: subtotal,
-      paymentProvider: "doku",
-      placedAt: new Date().toISOString(),
-    };
-
-    // Always log locally as a safety net so the editor never loses an order.
+    // Only who is buying and what (slug + qty) is sent. The server looks up
+    // the real prices, saves the order and asks the payment gateway for a
+    // link — see web/api/orders.ts.
     try {
-      const KEY = "vc-orders";
-      const log = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-      log.push(order);
-      localStorage.setItem(KEY, JSON.stringify(log));
-    } catch {}
-
-    // 1. Persist a "pending" order to Sanity (if writable). This means
-    //    editors see the order in the Studio even if DOKU never gets called.
-    const sanityResult = await createOrder(order).catch((err) => {
-      void captureException(err, { stage: "createOrder" });
-      return null;
-    });
-    const orderNum = sanityResult?.orderNumber ?? `local-${Date.now().toString(36).slice(-6)}`;
-
-    trackEvent("checkout_started", {
-      orderNumber: orderNum,
-      itemCount: cartItems.length,
-      subtotal,
-    });
-
-    // 2. Forward to DOKU (or compatible) checkout endpoint if configured.
-    const endpoint = import.meta.env.VITE_DOKU_CHECKOUT_ENDPOINT as string | undefined;
-    if (!endpoint) {
-      setStatus("idle");
-      setStage("done");
-      setOrderNumber(orderNum);
-      setMsg(
-        sanityResult
-          ? `Order created (#${orderNum}). The editorial team will send a payment link to your email within a few minutes.`
-          : "Order received. The editorial team will send a payment link to your email within a few minutes.",
-      );
-      clear();
-      return;
-    }
-
-    try {
-      const payload = {
-        ...order,
-        orderId: sanityResult?.id,
-        orderNumber: orderNum,
-        customer: order.customer,
-        items: order.items,
-        subtotal,
-      };
-      const r = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+      const result = await postJson<{ orderNumber: string; total: number; paymentUrl?: string }>("/api/orders", {
+        customer: { name, email, phone, address, city, postalCode },
+        items: cartItems.map(({ line, product }) => ({ sku: product.slug, qty: line.qty })),
+        website,
       });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const data = (await r.json()) as { paymentUrl?: string; redirect?: string; paymentRef?: string };
-      const url = data.paymentUrl ?? data.redirect;
 
-      if (sanityResult && (url || data.paymentRef)) {
-        await updateOrderPayment(sanityResult.id, {
-          paymentRef: data.paymentRef,
-          paymentUrl: url,
-        });
-      }
+      trackEvent("checkout_started", {
+        orderNumber: result.orderNumber,
+        itemCount: cartItems.length,
+        subtotal: result.total,
+      });
 
-      if (url) {
-        window.location.href = url;
+      clear();
+      if (result.paymentUrl) {
+        window.location.href = result.paymentUrl;
         return;
       }
       setStatus("idle");
       setStage("done");
-      setOrderNumber(orderNum);
-      setMsg(`Order created (#${orderNum}). Check your email for payment instructions.`);
-      clear();
+      setOrderNumber(result.orderNumber);
+      setMsg(`Order created (#${result.orderNumber}). The editorial team will send a payment link to your email shortly.`);
     } catch (err) {
-      void captureException(err, { stage: "doku_checkout" });
+      void captureException(err, { stage: "checkout" });
       setStatus("err");
       setMsg(err instanceof Error ? err.message : "Checkout failed. Please try again.");
     }
@@ -210,18 +150,19 @@ export function CartPage() {
 
           <form onSubmit={checkout} className="space-y-3">
             <h2 className="kicker mb-2">SHIPPING</h2>
-            <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} />
-            <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="WhatsApp number" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            <textarea className="w-full border rule-soft bg-transparent px-3 py-2" rows={3} placeholder="Full address" value={address} onChange={(e) => setAddress(e.target.value)} />
+            <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Full name" aria-label="Full name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} />
+            <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="Email" aria-label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input className="w-full border rule-soft bg-transparent px-3 py-2" placeholder="WhatsApp number" aria-label="WhatsApp number" type="tel" autoComplete="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <textarea className="w-full border rule-soft bg-transparent px-3 py-2" rows={3} placeholder="Full address" aria-label="Full address" autoComplete="street-address" required value={address} onChange={(e) => setAddress(e.target.value)} />
             <div className="grid grid-cols-2 gap-3">
-              <input className="border rule-soft bg-transparent px-3 py-2" placeholder="City" value={city} onChange={(e) => setCity(e.target.value)} />
-              <input className="border rule-soft bg-transparent px-3 py-2" placeholder="Postal code" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} />
+              <input className="border rule-soft bg-transparent px-3 py-2" placeholder="City" aria-label="City" autoComplete="address-level2" value={city} onChange={(e) => setCity(e.target.value)} />
+              <input className="border rule-soft bg-transparent px-3 py-2" placeholder="Postal code" aria-label="Postal code" autoComplete="postal-code" inputMode="numeric" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} />
             </div>
+            <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" value={website} onChange={(e) => setWebsite(e.target.value)} />
             <button type="submit" disabled={status === "loading"} className="bg-ink text-paper px-4 py-3 w-full kicker disabled:opacity-50">
               {status === "loading" ? "PROCESSING…" : `CONTINUE TO PAYMENT · ${formatIDR(subtotal)}`}
             </button>
-            {status === "err" && <p className="text-xs text-accent">{msg}</p>}
+            {status === "err" && <p role="alert" className="text-xs text-accent">{msg}</p>}
           </form>
         </>
       )}

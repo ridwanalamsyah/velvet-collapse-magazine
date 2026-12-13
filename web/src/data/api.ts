@@ -1,5 +1,5 @@
 import { sanity, sanityEnabled } from "../sanity";
-import type { Article, Author, Category, Edition, Episode, LiveBlog, Note, Order, Product, Settings, VelvetEvent } from "../types";
+import type { Article, Author, Category, Edition, Episode, LiveBlog, Note, Product, Settings, VelvetEvent } from "../types";
 import { mockArticles, mockAuthors, mockCategories, mockEditions, mockEpisodes, mockEvents, mockLiveBlogs, mockNotes, mockProducts, mockSettings } from "./mock";
 
 const articleFields = `
@@ -254,41 +254,6 @@ export function getProduct(slug: string): Promise<Product | null> {
     { slug },
     mockProducts.find((p) => p.slug === slug) ?? null,
   );
-}
-
-export async function createOrder(order: Order): Promise<{ id: string; orderNumber: string } | null> {
-  if (!sanityEnabled || !sanity) return null;
-  const token = import.meta.env.VITE_SANITY_WRITE_TOKEN as string | undefined;
-  if (!token) return null;
-  const placedAt = order.placedAt ?? new Date().toISOString();
-  try {
-    const client = sanity.withConfig({ token });
-    const doc = await client.create({
-      _type: "order",
-      ...order,
-      placedAt,
-    });
-    const orderNumber = doc._id.slice(-8).toUpperCase();
-    await client.patch(doc._id).set({ orderNumber }).commit().catch(() => undefined);
-    return { id: doc._id, orderNumber };
-  } catch (e) {
-    console.warn("[sanity] createOrder failed:", e);
-    return null;
-  }
-}
-
-export async function updateOrderPayment(
-  orderId: string,
-  patch: { paymentRef?: string; paymentUrl?: string; status?: Order["status"] },
-): Promise<void> {
-  if (!sanityEnabled || !sanity) return;
-  const token = import.meta.env.VITE_SANITY_WRITE_TOKEN as string | undefined;
-  if (!token) return;
-  try {
-    await sanity.withConfig({ token }).patch(orderId).set(patch).commit();
-  } catch (e) {
-    console.warn("[sanity] updateOrderPayment failed:", e);
-  }
 }
 
 export function getSettings(): Promise<Settings> {

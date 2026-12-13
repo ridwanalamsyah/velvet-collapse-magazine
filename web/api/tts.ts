@@ -18,6 +18,8 @@
 // long articles are split into chunks (on sentence boundaries) and returned
 // as separate audio clips for the client to play back-to-back.
 
+import { guard, fail, type ApiRequest, type ApiResponse } from "./_lib/http.js";
+
 const MAX_CHUNK_BYTES = 4500; // stay safely under Google's 5000-byte limit
 const VOICE_NAME = "id-ID-Wavenet-D";
 const LANGUAGE_CODE = "id-ID";
@@ -50,46 +52,29 @@ function chunkText(text: string): string[] {
   return chunks;
 }
 
-export default async function handler(req: any, res: any) {
-  res.setHeader("Cache-Control", "no-store");
-  if (req.method !== "POST") {
-    res.setHeader("Allow", "POST");
-    res.status(405).json({ error: "Method not allowed" });
-    return;
-  }
+export default async function handler(req: ApiRequest, res: ApiResponse) {
+  // Each call spends Google TTS quota, so keep it tight: a reader rarely
+  // presses "Listen" more than a few times in ten minutes.
+  const payload = await guard(req, res, { name: "tts", limit: 10, windowSec: 600 });
+  if (!payload) return;
 
   const apiKey = process.env.GOOGLE_TTS_API_KEY;
-  if (!apiKey) {
-    res.status(500).json({ error: "Text-to-speech is not configured (missing GOOGLE_TTS_API_KEY)." });
-    return;
-  }
+  if (!apiKey) return fail(res, 500, "Text-to-speech is not configured (missing GOOGLE_TTS_API_KEY).");
 
-  let payload: any;
-  try {
-    payload = typeof req.body === "string" ? JSON.parse(req.body) : (req.body ?? {});
-  } catch {
-    res.status(400).json({ error: "Invalid JSON body" });
-    return;
-  }
-
-  const text = payload?.text;
-  if (typeof text !== "string" || text.trim().length === 0) {
-    res.status(400).json({ error: "text is required" });
-    return;
-  }
-  if (text.length > 40000) {
-    res.status(400).json({ error: "Article too long for read-aloud (max ~40,000 characters)." });
-    return;
-  }
+  const text = payload.text;
+  if (typeof text !== "string" || text.trim().length === 0) return fail(res, 400, "text is required");
+  if (text.length > 40000) return fail(res, 400, "Article too long for read-aloud (max ~40,000 characters).");
 
   const chunks = chunkText(text);
 
   try {
     const audioChunks = await Promise.all(
       chunks.map(async (chunk) => {
-        const r = await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${apiKey}`, {
+        const r = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          // Key in a header, not the URL, so it never shows up in request logs.
+          headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey },
+          signal: AbortSignal.timeout(20_000),
           body: JSON.stringify({
             input: { text: chunk },
             voice: { languageCode: LANGUAGE_CODE, name: VOICE_NAME },
@@ -100,14 +85,15 @@ export default async function handler(req: any, res: any) {
           const errBody = await r.text().catch(() => "");
           throw new Error(`Google TTS HTTP ${r.status}: ${errBody}`);
         }
-        const data = await r.json();
-        return data.audioContent as string; // base64 MP3
+        const data = (await r.json()) as { audioContent?: string };
+        if (!data.audioContent) throw new Error("Google TTS returned no audio");
+        return data.audioContent; // base64 MP3
       }),
     );
 
     res.status(200).json({ audioChunks });
   } catch (err) {
     console.error("[api/tts] synthesis failed:", err);
-    res.status(500).json({ error: "Failed to generate audio" });
+    fail(res, 500, "Failed to generate audio");
   }
 }
