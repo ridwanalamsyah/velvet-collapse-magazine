@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   web:
-    name: Web — typecheck · lint · build
+    name: Web — typecheck · lint · API tests · build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,6 +35,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: API tests
+        run: npm run test:api
+
       - name: Build
         env:
           VITE_SANITY_PROJECT_ID: lyo17dt8
@@ -50,7 +53,7 @@ jobs:
           retention-days: 7
 
   studio:
-    name: Studio — build
+    name: Studio — typecheck · build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -67,6 +70,9 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Typecheck
+        run: npm run typecheck
+
       - name: Build
         env:
           SANITY_STUDIO_PROJECT_ID: lyo17dt8
@@ -74,7 +80,7 @@ jobs:
         run: npm run build
 
   e2e:
-    name: Web — e2e (Playwright)
+    name: Web — e2e · accessibility (Playwright)
     runs-on: ubuntu-latest
     defaults:
       run:

@@ -39,13 +39,12 @@ CI; mirror them in Vercel plus the optional ones:
 | `VITE_SANITY_DATASET` | `production` |
 | `VITE_SANITY_API_VERSION` | `2024-10-01` (optional) |
 | `VITE_SITE_URL` | `https://velvet-collapse-magazine.vercel.app` (for sitemap/OG absolute URLs) |
-| `VITE_SANITY_PROXY_URL` | the deployed Worker URL — see §3 |
-| `VITE_TURNSTILE_SITE_KEY` | optional, see §3 |
 | `VITE_SENTRY_DSN` | optional, see §4 |
 | `VITE_PLAUSIBLE_DOMAIN` / `VITE_VERCEL_ANALYTICS` | optional, see §5 |
 
-⚠️ **Do NOT set `VITE_SANITY_WRITE_TOKEN` in production** once the Worker proxy
-is live (§3). It ships in the browser bundle.
+⚠️ **Do NOT set `VITE_SANITY_WRITE_TOKEN` (or any secret) as a `VITE_*`
+variable.** Those ship in the browser bundle. The app no longer reads it; the
+server-side variables are listed in §3.
 
 ---
 
@@ -67,30 +66,25 @@ After deploy, the new document types from the feature PRs (`episode`,
 
 ---
 
-## 3. Cloudflare Worker — move the Sanity write token off the browser
+## 3. Backend — Vercel functions in `web/api/`
 
-Code: **`workers/sanity-proxy/`** (added in the security PR). Today the browser
-holds `VITE_SANITY_WRITE_TOKEN`; the Worker replaces that with a server-held
-token. Allowed actions are allow-listed: `createSubmission`, `createLetter`,
-`createOrder`, `patchOrderPayment`.
+All writes (orders, pitches, letters, newsletter, reactions) go through the
+serverless functions in `web/api/`; the browser never holds a write token.
+Full variable list and endpoint table: README → "Backend".
 
-**Deploy:**
-```bash
-cd workers/sanity-proxy
-npm install
-npx wrangler login                              # your Cloudflare account
-npx wrangler secret put SANITY_WRITE_TOKEN      # Editor-scoped token from sanity.io/manage
-npx wrangler secret put TURNSTILE_SECRET        # optional; guards pitch/letter forms
-# edit wrangler.toml [vars] ALLOWED_ORIGINS to your real site origin(s)
-npx wrangler deploy
-```
+**Setup (Vercel → Project → Settings → Environment Variables):**
+1. `SANITY_WRITE_TOKEN` — Editor-scoped token from sanity.io/manage.
+2. `RESEND_API_KEY` (+ `RESEND_FROM` once a domain is verified) — editor emails.
+3. Optional: `BUTTONDOWN_API_KEY`, `DOKU_CHECKOUT_ENDPOINT` + `DOKU_CHECKOUT_SECRET`,
+   `GOOGLE_TTS_API_KEY`, `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`.
+4. **Remove `VITE_SANITY_WRITE_TOKEN` from Vercel if it is still there, and
+   rotate it** in sanity.io/manage.
+5. Redeploy, then check: `curl -i https://<site>/api/orders` must answer
+   `405 Method Not Allowed` (a `500 FUNCTION_INVOCATION_FAILED` means a
+   function failed to load).
 
-**Then wire the frontend (Vercel env, §1):**
-1. Set `VITE_SANITY_PROXY_URL` to the deployed Worker URL.
-2. (Optional) set `VITE_TURNSTILE_SITE_KEY` to render the Turnstile widget.
-3. **Remove `VITE_SANITY_WRITE_TOKEN` from Vercel entirely and rotate it** in
-   sanity.io/manage. Once `VITE_SANITY_PROXY_URL` is set the app ignores the
-   write token and routes all writes through the Worker.
+Orders, pitches and letters are created with ids like `orders.<uuid>`, which
+the public dataset does not expose without a token.
 
 ---
 

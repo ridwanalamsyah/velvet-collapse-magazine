@@ -31,6 +31,18 @@ npm run dev               # http://localhost:5173
 npm run build             # outputs web/dist
 ```
 
+### Tests
+
+```bash
+cd web
+npm run typecheck     # app + /api (the /api config rejects ESM imports without .js)
+npm run lint
+npm run test:api      # compiles /api like Vercel does and tests every handler
+npm run test:e2e      # Playwright: smoke, checkout/forms, axe accessibility (light + dark), 360px layout
+```
+
+All of these run in GitHub Actions on every push and PR.
+
 ### Studio
 
 ```bash
@@ -48,15 +60,11 @@ npx sanity build          # outputs studio/dist
 ```
 VITE_SANITY_PROJECT_ID=lyo17dt8
 VITE_SANITY_DATASET=production
-VITE_SANITY_WRITE_TOKEN=...           # enables submit-pitch / letters / orders to save into Studio
 VITE_SITE_URL=https://velvet-collapse-magazine.vercel.app
 
-# Newsletter — pick one
-VITE_BUTTONDOWN_USERNAME=...          # public Buttondown embed (no API key, simplest)
-VITE_NEWSLETTER_ENDPOINT=...          # custom server endpoint (e.g. a Cloudflare Worker — keeps Buttondown API key server-side)
-
-# Payments
-VITE_DOKU_CHECKOUT_ENDPOINT=...       # POST { customer, items, subtotal, orderId, orderNumber } and expects { paymentUrl, paymentRef }
+# Newsletter (optional) — by default the form posts to our own /api/newsletter
+VITE_BUTTONDOWN_USERNAME=...          # use the public Buttondown embed instead
+VITE_NEWSLETTER_ENDPOINT=...          # or an external endpoint instead
 
 # Analytics
 VITE_PLAUSIBLE_DOMAIN=velvet-collapse-magazine.vercel.app   # turn on Plausible script
@@ -69,7 +77,35 @@ VITE_SENTRY_ENVIRONMENT=production
 VITE_SENTRY_TRACES_SAMPLE_RATE=0.1
 ```
 
-`VITE_SANITY_WRITE_TOKEN` is read by the browser. Use an **Editor**-scoped token, not a Deploy token — and rotate it if it ever ends up in a public commit. Limit dataset privileges to the bare minimum (e.g. only allow writes to `order`, `submission`, `letter`).
+Anything prefixed `VITE_` ends up in the public JavaScript bundle. **Never put a token or API key in a `VITE_*` variable.** The browser no longer writes to Sanity at all; every write goes through the backend below.
+
+### Backend — Vercel serverless functions (`web/api/`)
+
+Set these in Vercel → Project → Settings → Environment Variables (Production + Preview). None of them reach the browser.
+
+| Variable | Used by | Notes |
+|---|---|---|
+| `SANITY_PROJECT_ID`, `SANITY_DATASET` | all | fall back to the `VITE_` values |
+| `SANITY_WRITE_TOKEN` | orders, submit, react | Editor-scoped token from sanity.io/manage |
+| `RESEND_API_KEY`, `RESEND_FROM` | orders, submit, newsletter | email notifications to the editors |
+| `NOTIFY_EMAILS` | email | optional, comma-separated; defaults to the two editor inboxes |
+| `BUTTONDOWN_API_KEY` | newsletter | optional; without it editors get an email to add the reader manually |
+| `DOKU_CHECKOUT_ENDPOINT`, `DOKU_CHECKOUT_SECRET` | orders | optional payment-link service, see "DOKU backend" |
+| `GOOGLE_TTS_API_KEY` | tts | optional "Listen" voice |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | all | optional; shares the rate limit across instances (otherwise per instance) |
+| `ALLOWED_ORIGINS` | all | optional extra origins (comma-separated) allowed to POST; the site's own host is always allowed |
+
+| Endpoint | Does | Limit per IP |
+|---|---|---|
+| `POST /api/orders` | prices the cart on the server, saves the order, asks DOKU for a payment link, emails editors | 5 / 10 min |
+| `POST /api/submit` | pitch or letter → Sanity + email | 5 / 10 min |
+| `POST /api/newsletter` | Buttondown (server-side) + email | 5 / 10 min |
+| `POST /api/react` | global like/dislike count on an article | 30 / min |
+| `POST /api/tts` | Google text-to-speech | 10 / 10 min |
+
+Every endpoint accepts POST only, rejects requests whose `Origin` is another website, validates and length-caps every field, and drops form submissions that fill the hidden `website` honeypot field.
+
+Orders, pitches and letters are stored with ids like `orders.<uuid>`. The dataset is public, but documents whose id contains a dot can only be read with a token, so customer names, addresses and phone numbers stay private. They show up in Studio as usual.
 
 ### studio/.env
 
@@ -135,18 +171,17 @@ Documents use deterministic `_id` values (`seed-*`), so re-running the script is
 
 1. Visitor browses `/shop` (grid) → opens product detail `/shop/:slug` → adds to cart.
 2. `/cart` reviews the order, then collects shipping + contact info.
-3. On submit, a draft `order` document is written to Sanity (`status: "pending"`) using the write token. Editors see it immediately in **Shop → Orders → Pending payment**.
-4. If `VITE_DOKU_CHECKOUT_ENDPOINT` is configured, the frontend POSTs the order to the backend and redirects to the returned `paymentUrl`. The Sanity order is patched with `paymentRef` / `paymentUrl`.
-5. The DOKU webhook on your backend should patch the Sanity order to `status: "paid"` and set `paidAt`. (Webhook implementation lives outside this repo — see `scripts/buttondown-worker.js` for the worker pattern.)
+3. On submit, the browser sends only the customer details and `{ sku, qty }` per line to `POST /api/orders`. The server looks up titles and prices (Sanity products, or the demo catalog while Sanity has none), saves a `pending` order and emails the editors. Editors see it in **Shop → Orders → Pending payment**.
+4. If `DOKU_CHECKOUT_ENDPOINT` is set, the server asks it for a payment link, stores `paymentRef` / `paymentUrl` on the order and the shopper is redirected there (https links only).
+5. The DOKU webhook on your payment backend should patch the Sanity order to `status: "paid"` and set `paidAt`. The public API cannot change an order's status.
 
 If no DOKU endpoint is set, the order is still saved as `pending` and the editor can send a manual payment link from the Studio.
 
 ## Newsletter
 
-Two paths:
-
-- **Embed (default, no secret)**: set `VITE_BUTTONDOWN_USERNAME`. Submits to `https://buttondown.email/api/emails/embed-subscribe/<username>`.
-- **API (server-side, keeps key secret)**: deploy `scripts/buttondown-worker.js` to Cloudflare Workers with `BUTTONDOWN_API_KEY` as a secret, then point `VITE_NEWSLETTER_ENDPOINT` at the worker URL.
+- **Default**: the form posts to `/api/newsletter`, which subscribes the reader via Buttondown when `BUTTONDOWN_API_KEY` is set and always emails the editors.
+- **Embed**: set `VITE_BUTTONDOWN_USERNAME` to post straight to Buttondown's public embed instead.
+- **External endpoint**: set `VITE_NEWSLETTER_ENDPOINT` (e.g. `scripts/buttondown-worker.js` on Cloudflare).
 
 Never put a Buttondown API key into a `VITE_*` variable — it would be inlined into the public bundle.
 
@@ -164,7 +199,7 @@ Never put a Buttondown API key into a `VITE_*` variable — it would be inlined 
 
 ## DOKU backend
 
-Frontend posts `{ customer, items, subtotal, orderId, orderNumber }` to `VITE_DOKU_CHECKOUT_ENDPOINT` and expects `{ paymentUrl, paymentRef }` back. A minimal Cloudflare Worker / Vercel function example is the next step — needs DOKU sandbox client-id + secret. The backend should also patch the Sanity `order` to `status: "paid"` from the DOKU webhook.
+`/api/orders` posts `{ orderId, orderNumber, customer, items: [{ sku, title, price, qty }], subtotal, total }` to `DOKU_CHECKOUT_ENDPOINT` (server-side env, with `Authorization: Bearer $DOKU_CHECKOUT_SECRET` when set) and expects `{ paymentUrl, paymentRef }` back. Prices in that payload are the server's own. The service talking to DOKU should also patch the Sanity `order` to `status: "paid"` from the DOKU webhook, after verifying the webhook signature.
 
 ---
 

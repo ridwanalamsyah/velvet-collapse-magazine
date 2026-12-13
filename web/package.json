@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc -b --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:api": "rm -rf node_modules/.cache/api-build && tsc -p tsconfig.api.json --noEmit false && node --test api-tests/*.test.mjs",
+    "test": "npm run test:api"
   },
   "dependencies": {
     "@portabletext/react": "^6.2.0",
@@ -22,6 +24,7 @@
     "react-router-dom": "^7.15.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.60.0",
     "@tailwindcss/postcss": "^4.3.0",
